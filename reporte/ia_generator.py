@@ -32,7 +32,8 @@ MODELOS = [
     "gemini-3.5-flash",
     "gemini-3-flash-preview",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
+    # 17/12/2026: se saca gemini-2.5-flash. Google lo dio de baja el 01/12/2026 y sus pedidos
+    # van a gemini-3.5-flash-lite (ya está arriba), pero el reporte anotaba el nombre viejo.
     "gemini-2.5-flash-lite",
 ]
 # Cuántas veces se recorre la lista entera (todos los modelos con todas las keys)
