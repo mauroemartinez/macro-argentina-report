@@ -125,7 +125,7 @@ Two closer views, drawn with the [diagram-design](https://github.com/cathrynlave
 | 3 | 🕷️ **scraping** | Six sources at once: three Playwright browsers and three REST calls sharing one `asyncio.gather()` | Alert and stop |
 | 4 | ✅ **validacion** | Builds today's row, validates it with Pydantic and against the last stored values (a price that moves more than 5x is a misread decimal comma) before anything is persisted | Alert and stop |
 | 5 | 💾 **persistencia** | One atomic `INSERT ... ON CONFLICT ("Fecha")`; a row that appeared in between stops the run as `omitida` | No duplicate mail, ever |
-| 6 | 🧠 **ia** | One structured Gemini call: the summary plus a comment per chart, validated with Pydantic; seven models from best to worst, both keys, up to three rounds | The mail carries a placeholder and the row is marked as done without AI |
+| 6 | 🧠 **ia** | Pydantic validates the summary and chart commentary. Gemini tries the configured models and keys for up to three rounds within a shared eight-minute budget. Invalid keys are skipped after the first rejection. | The mail carries a placeholder and the row is marked as done without AI |
 | 7 | 📈 **indicadores** | Two years of BCRA series and the Treasury's gross debt workbook, each series validated on its own | Warning; the mail goes without that chart |
 | 8 | 🎨 **graficos** | The seven charts, each on its own Matplotlib figure; the FX rates and the country risk are separate images; Bitcoin from Yahoo Finance | Warning; the mail goes without Bitcoin |
 | 9 | 📧 **mail** | Renders the Jinja2 template and sends both variants in parallel, with and without the CSV history | Run fails |
@@ -289,7 +289,7 @@ The six-phase roadmap is complete. What each phase left in production, and what 
 | 1. Pipeline without the notebook | ✅ | `pipeline.py` with its CLI and the `reporte/` package; the notebook retired |
 | 2. Reliability and diagnostics | ✅ | Per-stage state and duration, failed sends turn the run red, 260+ offline tests, golden HTML, secrets scrubbed from public logs. API caching evaluated and declined: nothing is heavy enough |
 | 3. Monetary aggregates and debt | ✅ | `Fact_Series_Macro` with 14 series, two charts in the mail with plain-language explanations, debt always in USD |
-| 4. Per-chart AI commentary | ✅ | One structured Gemini call, validated with Pydantic, stored as JSON; walks seven models and both keys before giving up |
+| 4. Per-chart AI commentary | ✅ | A structured Gemini response validated with Pydantic and stored as JSON, with fallback across models and keys |
 | 5. Analysis and presentations | ✅ | Read-only SQL lab, the daily executive deck, the PDF macro report. Streamlit dashboard, live on Streamlit Community Cloud, fed by daily CSV exports (no database credentials) |
 | 6. Scheduling and monitoring | ✅ | GitHub Actions run, Postgres lock, holiday calendar, time window, daily control, CI on every push, a Cloudflare Worker as the trigger |
 
@@ -349,7 +349,7 @@ Since its inception in 2022, this infrastructure evolved from a single scraping 
 * **Least-Privilege Database Roles:** the daily run connects as a dedicated role that can only read and write the two report tables; it cannot delete, alter tables or create roles. Read-only tools get a read-only role, and the public API roles have no access to the tables at all. Every connection requires TLS.
 * **Supply Chain:** GitHub Actions are pinned by commit SHA and only GitHub-owned actions are allowed; Dependabot alerts are on, and the lock files are regenerated from the `.in` files with `uv pip compile --upgrade-package`, never frozen from a machine (Dependabot's own pull requests cannot rebuild these lock files, so they stay off).
 * **Unattended Runs:** A database lock prevents duplicate runs, an unfinished day is reported instead of skipped, a scheduled run that starts before 14:00 is refused, and a daily control alerts when a business day ends without its data. A failed run sends one summary alert.
-* **AI Failover:** The Gemini integration implements multi-key rotation on quota exhaustion, ensuring uninterrupted report generation even under API rate limits. Also, if the model rejects the bot because of high traffic, it moves on to the next model.
+* **Gemini fallback.** The report tries `gemini-3.5-flash-lite`, `gemini-3-flash-preview`, then `gemini-3.1-flash-lite`. All three returned valid JSON for the report prompt on December 17, 2026 and offer a [free tier](https://ai.google.dev/gemini-api/docs/pricing). Each attempt has a 30-second timeout. If all attempts fail, the report goes out without AI commentary. Review the [shutdown schedule](https://ai.google.dev/gemini-api/docs/deprecations) before May 7, 2027, when 3.1 Flash-Lite is due to retire.
 
 ---
 

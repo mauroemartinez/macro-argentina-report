@@ -377,7 +377,7 @@ def _etapas(opciones: Opciones, deps: Dependencias, registro: _Registro, engine,
         parrafo_existente, secciones_existentes,
     )
 
-    series, provisorios = _etapa_indicadores(deps, registro, fecha)
+    series, provisorios = _etapa_indicadores(deps, registro, fecha, res.bcra["inflacion_mensual"])
 
     inflacion = transformations.serie_inflacion(res.bcra["inflacion_mensual"])
     inflacion_12 = transformations.ultimos_meses(inflacion)
@@ -522,7 +522,7 @@ def _carpeta_de_salida(opciones: Opciones) -> Path:
     return carpeta
 
 
-def _etapa_indicadores(deps: Dependencias, registro: _Registro, fecha: date) -> tuple[dict, set]:
+def _etapa_indicadores(deps: Dependencias, registro: _Registro, fecha: date, mensual: list) -> tuple[dict, set]:
     """Series para los gráficos de agregados y deuda: (series por clave, meses provisorios de la deuda bruta).
 
     Baja las del BCRA (dos años, para tener un año de variación interanual) y la
@@ -535,8 +535,11 @@ def _etapa_indicadores(deps: Dependencias, registro: _Registro, fecha: date) -> 
     provisorios: set = set()
     with registro.etapa("indicadores", critica=False) as e:
         avisos = []
+        desde = indicadores.desde(fecha)
+        claves = [clave for clave in agregados.POR_CLAVE if clave != "inflacion_mensual"]
+        series["inflacion_mensual"] = [(f, v) for f, v in mensual if f >= desde]
         try:
-            series.update(deps.descargar_series(indicadores.desde(fecha)))
+            series.update(deps.descargar_series(desde, claves=claves))
         except Exception as exc:
             log.warning("Sin series del BCRA: %s", exc)
             avisos.append(f"BCRA: {type(exc).__name__}: {exc}")

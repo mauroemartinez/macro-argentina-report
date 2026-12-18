@@ -20,8 +20,15 @@ class _ClienteFalso:
     def __init__(self, api_key, http_options=None):
         self.api_key = api_key
         self.http_options = http_options
+        assert http_options.retry_options.attempts == 1
         self.models = self
         _ClienteFalso.timeouts.append(http_options.timeout if http_options else None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
 
     def generate_content(self, model, contents, config=None):
         _ClienteFalso.llamadas.append((self.api_key, model))
@@ -30,7 +37,7 @@ class _ClienteFalso:
             respuesta = respuesta.pop(0) if respuesta else "ok"
         if isinstance(respuesta, Exception):
             raise respuesta
-        return type("R", (), {"text": f"texto de {model}"})()
+        return type("R", (), {"text": f"texto de {model}" if respuesta == "ok" else respuesta})()
 
 
 @pytest.fixture
@@ -97,6 +104,41 @@ def test_el_presupuesto_de_tiempo_corta_la_busqueda(cliente_falso, monkeypatch):
 def test_cada_llamada_a_gemini_tiene_timeout(cliente_falso):
     ia_generator.generar_parrafo("prompt")
     assert cliente_falso.timeouts and all(t == ia_generator.TIMEOUT_MS for t in cliente_falso.timeouts)
+
+
+def test_timeout_y_clave_invalida_permiten_llegar_al_ultimo_respaldo(cliente_falso):
+    modelos = ia_generator.MODELOS
+    cliente_falso.guion = {(KEYS[0], m): TimeoutError() for m in modelos[:-1]}
+    cliente_falso.guion[KEYS[1], MEJOR] = Exception("400 API_KEY_INVALID")
+    assert ia_generator.generar_parrafo("prompt")[1] == modelos[-1]
+    assert cliente_falso.timeouts == [30_000] * (len(modelos) + 1)
+    assert not cliente_falso.esperas
+
+
+def test_clave_invalida_se_descarta_y_texto_vacio_prueba_otro_modelo(cliente_falso):
+    cliente_falso.guion = {(KEYS[0], MEJOR): Exception("400 API_KEY_INVALID"), (KEYS[1], MEJOR): " "}
+    assert ia_generator.generar_parrafo("prompt")[1] == SEGUNDO
+    assert cliente_falso.llamadas == [(KEYS[0], MEJOR), (KEYS[1], MEJOR), (KEYS[1], SEGUNDO)]
+
+
+def test_claves_invalidas_no_generan_mas_rondas(cliente_falso):
+    cliente_falso.guion = {(key, MEJOR): Exception("API key not valid") for key in KEYS}
+    assert ia_generator.generar_parrafo("prompt") == (None, None)
+    assert len(cliente_falso.llamadas) == 2 and not cliente_falso.esperas
+
+
+def test_ultimo_intento_respeta_presupuesto_restante(cliente_falso, monkeypatch):
+    tiempos = iter([0, ia_generator.PRESUPUESTO_S - 2])
+    monkeypatch.setattr(ia_generator, "_reloj", lambda: next(tiempos))
+    ia_generator.generar_parrafo("prompt")
+    assert cliente_falso.timeouts == [2000]
+
+
+def test_json_invalido_no_reinicia_presupuesto(cliente_falso, monkeypatch):
+    tiempos = iter([0, 0, ia_generator.PRESUPUESTO_S])
+    monkeypatch.setattr(ia_generator, "_reloj", lambda: next(tiempos))
+    assert ia_generator.generar_secciones("prompt") == (None, None)
+    assert cliente_falso.llamadas == [(KEYS[0], MEJOR)]
 
 
 def test_marcar_sin_ia_deja_el_parrafo_vacio_y_sin_comentarios():

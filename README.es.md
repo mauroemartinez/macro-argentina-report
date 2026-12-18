@@ -125,7 +125,7 @@ Dos vistas más de cerca, dibujadas con las convenciones de [diagram-design](htt
 | 3 | 🕷️ **scraping** | Seis fuentes a la vez: tres navegadores con Playwright y tres llamadas REST que comparten un mismo `asyncio.gather()` | Alerta y se frena |
 | 4 | ✅ **validacion** | Arma la fila de hoy y la valida con Pydantic y contra los últimos valores guardados (un precio que se mueve más de 5x es una coma decimal mal leída) antes de persistir nada | Alerta y se frena |
 | 5 | 💾 **persistencia** | Un único `INSERT ... ON CONFLICT ("Fecha")` atómico; si mientras tanto apareció la fila, la corrida se frena como `omitida` | Nunca hay un mail duplicado |
-| 6 | 🧠 **ia** | Una llamada estructurada a Gemini: el resumen más un comentario por gráfico, validados con Pydantic; siete modelos, del mejor al peor, las dos claves, hasta tres rondas | El mail sale con un texto provisorio y la fila queda marcada como hecha sin IA |
+| 6 | 🧠 **ia** | Pydantic valida el resumen y los comentarios. Se prueban los modelos y las claves de Gemini hasta tres rondas dentro de un presupuesto compartido de ocho minutos. Las claves inválidas se omiten tras el primer rechazo. | El mail sale con un texto provisorio y la fila queda marcada como hecha sin IA |
 | 7 | 📈 **indicadores** | Dos años de series del BCRA y el Excel de deuda bruta del Tesoro, cada serie validada por separado | Advertencia; el mail sale sin ese gráfico |
 | 8 | 🎨 **graficos** | Los siete gráficos, cada uno en su propia figura de Matplotlib; los tipos de cambio y el riesgo país van en imágenes separadas; Bitcoin, desde Yahoo Finance | Advertencia; el mail sale sin Bitcoin |
 | 9 | 📧 **mail** | Renderiza la plantilla Jinja2 y manda las dos variantes en paralelo, con y sin el historial en CSV | La corrida falla |
@@ -289,7 +289,7 @@ La hoja de ruta de seis fases está completa. Lo que dejó cada fase en producci
 | 1. Pipeline sin el notebook | ✅ | `pipeline.py` con su CLI y el paquete `reporte/`; el notebook, retirado |
 | 2. Confiabilidad y diagnóstico | ✅ | Estado y duración por etapa, los envíos fallidos ponen la corrida en rojo, 260+ tests offline, HTML golden, secretos borrados de los logs públicos. Se evaluó cachear las APIs y se descartó: nada es lo bastante pesado |
 | 3. Agregados monetarios y deuda | ✅ | `Fact_Series_Macro` con 14 series, dos gráficos en el mail con explicaciones en lenguaje simple, deuda siempre en USD |
-| 4. Comentarios de IA por gráfico | ✅ | Una llamada estructurada a Gemini, validada con Pydantic y guardada como JSON; recorre siete modelos y las dos claves antes de darse por vencida |
+| 4. Comentarios de IA por gráfico | ✅ | Respuesta estructurada de Gemini validada con Pydantic y guardada como JSON, con modelos y claves de respaldo |
 | 5. Análisis y presentaciones | ✅ | Laboratorio SQL de solo lectura, la presentación ejecutiva diaria, el reporte macro en PDF. Dashboard en Streamlit, publicado en Streamlit Community Cloud y alimentado por CSV diarios (sin credenciales de la base) |
 | 6. Programación y monitoreo | ✅ | Corrida en GitHub Actions, lock de Postgres, calendario de feriados, ventana horaria, control diario, CI en cada push, un Cloudflare Worker como disparador |
 
@@ -349,7 +349,7 @@ Desde su inicio en 2022, esta infraestructura pasó de ser un único script de s
 * **Roles de base de datos con mínimo privilegio:** la corrida diaria se conecta con un rol dedicado que solo puede leer y escribir las dos tablas del reporte; no puede borrar, alterar tablas ni crear roles. Las herramientas de solo lectura usan un rol de solo lectura, y los roles de la API pública no tienen ningún acceso a las tablas. Toda conexión exige TLS.
 * **Cadena de suministro:** las GitHub Actions están fijadas por SHA de commit y solo se permiten las acciones propias de GitHub; las alertas de Dependabot están activadas, y los lock files se regeneran a partir de los archivos `.in` con `uv pip compile --upgrade-package`, nunca se congelan desde una máquina (los pull requests de Dependabot no pueden reconstruir estos lock files, así que están desactivados).
 * **Corridas desatendidas:** Un lock en la base de datos evita corridas duplicadas, un día sin terminar se informa en lugar de saltearse, se rechaza una corrida programada que arranque antes de las 14:00, y un control diario alerta cuando un día hábil termina sin sus datos. Una corrida fallida manda una única alerta con el resumen.
-* **Failover de IA:** La integración con Gemini rota entre varias claves cuando se agota la cuota, lo que asegura que el reporte se genere sin interrupciones aun con los límites de uso de la API. Además, si el modelo rechaza al bot por exceso de tráfico, pasa al modelo siguiente.
+* **Respaldo de Gemini.** El reporte prueba `gemini-3.5-flash-lite`, `gemini-3-flash-preview` y `gemini-3.1-flash-lite`, en ese orden. Los tres devolvieron JSON válido con el pedido del informe el 17/12/2026 y ofrecen [cuota gratuita](https://ai.google.dev/gemini-api/docs/pricing). Cada intento tiene un límite de 30 segundos. Si se agotan los intentos, el informe sale sin análisis de IA. Revisar el [calendario de retiros](https://ai.google.dev/gemini-api/docs/deprecations) antes del 7 de mayo de 2027, fecha prevista para el retiro de 3.1 Flash-Lite.
 
 ---
 

@@ -63,7 +63,7 @@ def _respuestas(*textos):
     pendientes = list(textos)
     configs = []
 
-    def generar_parrafo(prompt, config=None):
+    def generar_parrafo(prompt, config=None, *, limite, invalidas):
         configs.append(config)
         return pendientes.pop(0), "gemini-x"
 
