@@ -79,7 +79,7 @@ El pipeline rearma todos los días hábiles una presentación de PowerPoint de n
 
 <p align="center">
   <a href="https://view.officeapps.live.com/op/view.aspx?src=https%3A%2F%2Fraw.githubusercontent.com%2Fmauroemartinez%2Fmacro-argentina-report%2Freporte-ejecutivo%2FReporte%2520Ejecutivo.pptx">
-    <img src="Assets/Presentacion-v2.jpg" width="900" alt="Presentación ejecutiva: las nueve diapositivas">
+    <img src="Assets/Presentacion.gif" width="896" alt="Vista previa de la presentación ejecutiva de nueve diapositivas">
   </a>
 </p>
 

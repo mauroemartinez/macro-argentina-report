@@ -79,7 +79,7 @@ The pipeline rebuilds a nine-slide PowerPoint every business day and keeps only 
 
 <p align="center">
   <a href="https://view.officeapps.live.com/op/view.aspx?src=https%3A%2F%2Fraw.githubusercontent.com%2Fmauroemartinez%2Fmacro-argentina-report%2Freporte-ejecutivo%2FReporte%2520Ejecutivo.pptx">
-    <img src="Assets/Presentacion-v2.jpg" width="900" alt="Executive deck: the nine slides">
+    <img src="Assets/Presentacion.gif" width="896" alt="Preview of the nine-slide executive deck">
   </a>
 </p>
 
