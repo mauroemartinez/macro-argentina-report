@@ -24,30 +24,25 @@ from reporte.models import SeccionesIA
 log = logging.getLogger(__name__)
 
 TABLA = "Fact_Mercado_Macro"
-# De mejor a peor. A la hora de la corrida los Flash grandes suelen devolver 503
-# (saturados) en el nivel gratuito; por eso la lista sigue con los Lite y los 2.5.
+# Nivel gratuito y respuesta estructurada verificados el 17/12/2026.
+# Revisar antes del retiro de 3.1 Flash-Lite (07/05/2027).
 MODELOS = [
-    "gemini-3.8-flash",
-    "gemini-3.6-flash",
-    "gemini-3.5-flash",
-    "gemini-3-flash-preview",
     "gemini-3.5-flash-lite",
-    # 17/12/2026: se saca gemini-2.5-flash. Google lo dio de baja el 01/12/2026 y sus pedidos
-    # van a gemini-3.5-flash-lite (ya está arriba), pero el reporte anotaba el nombre viejo.
-    "gemini-2.5-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-3.1-flash-lite",
 ]
 # Cuántas veces se recorre la lista entera (todos los modelos con todas las keys)
 # antes de seguir sin texto, y cuánto se espera entre una pasada y la siguiente
 RONDAS = 3
 ESPERA_ENTRE_RONDAS_S = 30
-# Tope total de la búsqueda: con 14 combinaciones por ronda, un modelo colgado en
+# Tope total de la búsqueda: con varias combinaciones por ronda, un modelo colgado en
 # cada una se comería la hora de la corrida (el workflow la mata a los 30 minutos)
 PRESUPUESTO_S = 8 * 60
 MENSAJE_FALLA = "No se pudo generar el análisis automatizado de mercado."
 
 # Por defecto google-genai espera sin límite: un Gemini colgado dejaba la corrida
 # esperando hasta que el timeout del workflow la mataba, con la fila guardada y sin mail.
-TIMEOUT_MS = 120_000
+TIMEOUT_MS = 30_000
 
 # Para que los tests no esperen de verdad
 _esperar = time.sleep
@@ -59,10 +54,12 @@ def _resumen_error(exc: Exception) -> str:
     return str(exc).strip().splitlines()[0][:160] if str(exc).strip() else type(exc).__name__
 
 
-def generar_parrafo(prompt: str, config=None) -> tuple[str | None, str | None]:
+def generar_parrafo(
+    prompt: str, config=None, *, limite: float | None = None, invalidas: set[str] | None = None,
+) -> tuple[str | None, str | None]:
     """(texto, modelo) del primer modelo que responde, o (None, None) si ninguno lo hizo.
 
-    Recorre MODELOS de mejor a peor y, para cada uno, las keys del .env; cualquier
+    Recorre MODELOS en orden de prioridad y, para cada uno, las keys del .env. Un
     error (429 de cuota, 503 de saturación, 404 de un modelo que la cuenta no tiene)
     pasa a la combinación siguiente. Si la lista entera falla, espera
     ESPERA_ENTRE_RONDAS_S y la vuelve a recorrer, hasta RONDAS veces. Lo que acota
@@ -73,23 +70,48 @@ def generar_parrafo(prompt: str, config=None) -> tuple[str | None, str | None]:
     if not api_keys:
         raise Exception("No hay API keys de Gemini en el .env (GEMINI_API_KEY_1 / GEMINI_API_KEY_2).")
 
-    limite = _reloj() + PRESUPUESTO_S
+    if limite is None:
+        limite = _reloj() + PRESUPUESTO_S
+    if invalidas is None:
+        invalidas = set()
     for ronda in range(1, RONDAS + 1):
         for model in MODELOS:
             for i, key in enumerate(api_keys):
-                if _reloj() > limite:
+                if key in invalidas:
+                    continue
+                restante_ms = int((limite - _reloj()) * 1000)
+                if restante_ms <= 0:
                     log.error("Gemini: se agotaron los %d s de presupuesto; se sigue sin texto", PRESUPUESTO_S)
                     return None, None
                 try:
-                    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
-                    response = client.models.generate_content(model=model, contents=prompt, config=config)
+                    opciones = types.HttpOptions(
+                        timeout=min(TIMEOUT_MS, restante_ms),
+                        # El pipeline ya controla las rondas y el cambio de modelo.
+                        retry_options=types.HttpRetryOptions(attempts=1),
+                    )
+                    with genai.Client(api_key=key, http_options=opciones) as client:
+                        response = client.models.generate_content(model=model, contents=prompt, config=config)
+                        texto = response.text
                 except Exception as exc:
+                    if "API_KEY_INVALID" in str(exc) or "api key not valid" in str(exc).lower():
+                        invalidas.add(key)
+                        log.warning("Gemini: la key %d es inválida, se omite durante esta búsqueda", i + 1)
+                        continue
                     log.warning("Gemini: %s con la key %d no respondió (ronda %d): %s", model, i + 1, ronda, _resumen_error(exc))
+                    continue
+                if not texto or not texto.strip():
+                    log.warning("Gemini: %s devolvió una respuesta vacía", model)
                     continue
                 if ronda > 1 or model != MODELOS[0]:
                     log.info("Gemini: respondió %s con la key %d en la ronda %d", model, i + 1, ronda)
-                return response.text, model
+                return texto, model
+        if invalidas.issuperset(api_keys):
+            log.error("Gemini: todas las claves son inválidas")
+            return None, None
         if ronda < RONDAS:
+            if _reloj() + ESPERA_ENTRE_RONDAS_S >= limite:
+                log.warning("Gemini: no queda tiempo para otra ronda")
+                return None, None
             log.warning("Gemini: ningún modelo respondió en la ronda %d de %d; se espera %d s", ronda, RONDAS, ESPERA_ENTRE_RONDAS_S)
             _esperar(ESPERA_ENTRE_RONDAS_S)
     log.error("Gemini: ningún modelo respondió en %d rondas; se sigue sin texto", RONDAS)
@@ -233,8 +255,11 @@ No repitas en una sección lo que ya dijiste en otra.
 def generar_secciones(prompt: str) -> tuple[SeccionesIA | None, str | None]:
     """(secciones validadas, modelo). Si la respuesta no cumple el esquema, se pide una vez más."""
     config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=_esquema_respuesta())
+    # Una respuesta mal formada tampoco debe reiniciar los ocho minutos de espera.
+    limite = _reloj() + PRESUPUESTO_S
+    invalidas: set[str] = set()
     for intento in (1, 2):
-        texto, modelo = generar_parrafo(prompt, config=config)
+        texto, modelo = generar_parrafo(prompt, config=config, limite=limite, invalidas=invalidas)
         if texto is None:
             return None, None
         try:

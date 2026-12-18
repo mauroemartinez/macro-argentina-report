@@ -65,7 +65,7 @@ def entorno(historico, resultados, btc_crudo, tmp_path, monkeypatch):
         alertar=lambda asunto, cuerpo: hechos["alertas"].append(asunto) or True,
         alertar_scraper=lambda exc: hechos["alertas"].append("scraper") or True,
         alertar_validacion=lambda exc: hechos["alertas"].append("validacion") or True,
-        descargar_series=lambda desde, claves=None: dict(del_bcra),
+        descargar_series=lambda desde, claves=None: {c: del_bcra[c] for c in (claves or del_bcra)},
         descargar_deuda=lambda: (series[agregados.DEUDA_BRUTA.clave], provisorios),
         guardar_series=lambda engine, serie, puntos: len(puntos),
         generar_secciones=lambda prompt: (_secciones(), "gemini-x"),
@@ -913,12 +913,13 @@ def test_el_dry_run_baja_los_indicadores_pero_no_los_guarda(entorno):
     bajadas, guardadas = [], []
     original = deps.descargar_series
     deps = replace(
-        deps, descargar_series=lambda desde, claves=None: bajadas.append(desde) or original(desde),
+        deps, descargar_series=lambda desde, claves=None: bajadas.append((desde, claves)) or original(desde, claves),
         guardar_series=lambda engine, serie, puntos: guardadas.append(serie.clave) or len(puntos),
     )
     r = pipeline.correr(pipeline.Opciones(dry_run=True, salida=salida), deps)
     assert _estados(r)["indicadores"] == "ok" and _estados(r)["series"] == "omitida"
-    assert bajadas == [indicadores.desde(HOY), indicadores.desde_comparaciones(HOY)] and guardadas == []
+    assert [desde for desde, _ in bajadas] == [indicadores.desde(HOY), indicadores.desde_comparaciones(HOY)]
+    assert all("inflacion_mensual" not in claves for _, claves in bajadas) and guardadas == []
 
 
 def test_series_diarias_desde_el_corte_y_mensuales_enteras(entorno):

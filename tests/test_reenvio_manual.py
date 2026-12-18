@@ -17,6 +17,7 @@ def entorno(monkeypatch, historico, resultados, tmp_path, series_indicadores):
     def descargar(claves=None, desde=None):
         if claves == ["inflacion_mensual"]:
             return {"inflacion_mensual": resultados.bcra["inflacion_mensual"]}
+        assert "inflacion_mensual" not in claves
         return {clave: series[clave] for clave in claves}
 
     monkeypatch.setattr(reenvio_manual.agregados, "descargar", descargar)
@@ -93,7 +94,7 @@ def test_el_html_es_el_mismo_que_el_del_mail_diario(monkeypatch, entorno, histor
     inflacion_12 = t.ultimos_meses(t.serie_inflacion(resultados.bcra["inflacion_mensual"]))
     # Las mismas explicaciones que arma el pipeline con esas series, con la frase de datos incluida
     series, provisorios = series_indicadores
-    explicaciones = indicadores.explicaciones(series, provisorios)
+    explicaciones = indicadores.explicaciones({**series, "inflacion_mensual": resultados.bcra["inflacion_mensual"]}, provisorios)
     assert all(e["dato"] for e in explicaciones.values())
     html_diario = email_report.renderizar(
         df, inflacion_12, fwd_oficial, fwd_blue, con_hoy["ai_paragraph"].iloc[0], 1.0, explicaciones=explicaciones,

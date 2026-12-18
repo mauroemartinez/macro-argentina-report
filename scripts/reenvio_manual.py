@@ -49,24 +49,22 @@ from reporte.config import settings
 from reporte.scrapers import agregados, finanzas
 
 # Las series que necesitan las frases de los gráficos de agregados y deuda
-# inflacion_mensual también: la frase compone la interanual igual que la tabla del mail
 CLAVES_FRASES = [
-    "base_monetaria", "m2", "inflacion_mensual", "inflacion_interanual", "prestamos_sector_privado", "tipo_cambio_mayorista",
+    "base_monetaria", "m2", "inflacion_interanual", "prestamos_sector_privado", "tipo_cambio_mayorista",
 ]
 
 
-def armar_inflacion() -> pd.DataFrame:
+def armar_inflacion(mensual: list) -> pd.DataFrame:
     """Los últimos 12 meses de inflación, como en el mail diario."""
-    mensual = agregados.descargar(claves=["inflacion_mensual"])["inflacion_mensual"]
     inflacion = transformations.serie_inflacion(mensual)
     return transformations.ultimos_meses(inflacion)
 
 
-def armar_explicaciones(fecha_reporte: dt.date, cids: list[str]) -> dict:
+def armar_explicaciones(fecha_reporte: dt.date, cids: list[str], mensual: list) -> dict:
     """Las explicaciones de agregados y deuda, si esos gráficos viajan; sin datos, con su texto fijo solo."""
     if indicadores.CID_AGREGADOS not in cids and indicadores.CID_DEUDA not in cids:
         return {}
-    series, provisorios = {}, set()
+    series, provisorios = {"inflacion_mensual": mensual}, set()
     try:
         series.update(agregados.descargar(desde=indicadores.desde(fecha_reporte), claves=CLAVES_FRASES))
         series.update(agregados.descargar(desde=indicadores.desde_comparaciones(fecha_reporte),
@@ -142,14 +140,15 @@ def main() -> None:
     fwd_oficial, fwd_blue = transformations.forwards_fisher(df)
     csv = email_report.csv_historico(df) if args.csv else None
     df = transformations.agregar_brechas_y_variaciones(df)
-    inflacion_12 = armar_inflacion()
+    mensual = agregados.descargar(claves=["inflacion_mensual"])["inflacion_mensual"]
+    inflacion_12 = armar_inflacion(mensual)
     imagenes = leer_imagenes(dt.date.fromisoformat(ultima))
 
     # Los comentarios por gráfico de la fase 4, si la fila los tiene
     comentarios = ia_generator.comentarios_por_grafico(df.iloc[0].get("ai_secciones"))
 
     graficos = email_report.cids_disponibles(imagenes)
-    explicaciones = armar_explicaciones(dt.date.fromisoformat(ultima), graficos)
+    explicaciones = armar_explicaciones(dt.date.fromisoformat(ultima), graficos, mensual)
 
     html = email_report.renderizar(
         df, inflacion_12, fwd_oficial, fwd_blue, parrafo,

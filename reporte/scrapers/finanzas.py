@@ -118,10 +118,11 @@ def leer_planilla(contenido: bytes) -> tuple[list[tuple[date, float]], set[date]
     libro = openpyxl.load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
     try:
         for hoja in libro.worksheets:
-            filas = [tuple(fila) for fila in hoja.iter_rows(values_only=True)]
-            total = next((i for i, fila in enumerate(filas) if _es_fila_total(fila)), None)
-            if total is not None:
-                return _leer_serie(filas, total, hoja.title)
+            filas = []
+            for fila in hoja.iter_rows(values_only=True):
+                filas.append(fila)
+                if _es_fila_total(fila):
+                    return _leer_serie(filas, len(filas) - 1, hoja.title)
     finally:
         libro.close()
     raise ValueError("ninguna hoja tiene la fila 'A- DEUDA BRUTA'")
